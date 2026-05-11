@@ -1,0 +1,172 @@
+name: "GHA Service Proof"
+description: "Check GitHub Actions service-container definitions and readiness with receipt-backed local evidence."
+author: "Wildmason"
+branding:
+  icon: "server"
+  color: "gray-dark"
+inputs:
+  version:
+    description: "Crate version to install, or latest."
+    required: false
+    default: "latest"
+  command:
+    description: "Command to run. Use check-workflow, plan, or probe."
+    required: false
+    default: "check-workflow"
+  repo:
+    description: "Repository root for check-workflow."
+    required: false
+    default: "."
+  workflow:
+    description: "Newline-separated workflow paths for check-workflow."
+    required: false
+  runner-os:
+    description: "Runner OS: linux, windows, or macos."
+    required: false
+    default: "linux"
+  job-id:
+    description: "Synthetic job id for plan."
+    required: false
+    default: "service-job"
+  runs-on:
+    description: "Newline-separated synthetic runs-on labels for plan."
+    required: false
+  job-container:
+    description: "Synthetic job container image for plan."
+    required: false
+  service:
+    description: "Newline-separated NAME=IMAGE service definitions for plan."
+    required: false
+  env:
+    description: "Newline-separated SERVICE.KEY=VALUE env entries for plan."
+    required: false
+  port:
+    description: "Newline-separated SERVICE=PORT entries for plan."
+    required: false
+  volume:
+    description: "Newline-separated SERVICE=VOLUME entries for plan."
+    required: false
+  options:
+    description: "Newline-separated SERVICE=OPTIONS entries for plan."
+    required: false
+  probe-service:
+    description: "Service id for probe."
+    required: false
+  probe-host:
+    description: "Host for probe."
+    required: false
+    default: "127.0.0.1"
+  probe-port:
+    description: "Port for probe."
+    required: false
+  timeout-ms:
+    description: "Probe timeout in milliseconds."
+    required: false
+    default: "10000"
+  interval-ms:
+    description: "Probe retry interval in milliseconds."
+    required: false
+    default: "250"
+  format:
+    description: "Receipt format: text, json, or markdown."
+    required: false
+    default: "text"
+  output:
+    description: "Optional receipt output path."
+    required: false
+  strict:
+    description: "Treat warnings as failures."
+    required: false
+    default: "false"
+runs:
+  using: "composite"
+  steps:
+    - name: "Install gha-service-proof"
+      shell: "bash"
+      run: |
+        if command -v gha-service-proof >/dev/null 2>&1; then
+          exit 0
+        fi
+
+        if [ "${SERVICE_PROOF_VERSION}" = "latest" ]; then
+          cargo install gha-service-proof --locked
+        else
+          cargo install gha-service-proof --version "${SERVICE_PROOF_VERSION}" --locked
+        fi
+      env:
+        SERVICE_PROOF_VERSION: ${{ inputs.version }}
+    - name: "Run gha-service-proof"
+      shell: "bash"
+      run: |
+        set -euo pipefail
+
+        args=("$SERVICE_PROOF_COMMAND")
+
+        append_if_set() {
+          local flag="$1"
+          local value="$2"
+          if [ -n "$value" ]; then
+            args+=("$flag" "$value")
+          fi
+        }
+
+        append_lines() {
+          local flag="$1"
+          local value="$2"
+          while IFS= read -r line; do
+            if [ -n "$line" ]; then
+              args+=("$flag" "$line")
+            fi
+          done <<< "$value"
+        }
+
+        append_if_set --runner-os "$SERVICE_PROOF_RUNNER_OS"
+
+        if [ "$SERVICE_PROOF_COMMAND" = "check-workflow" ]; then
+          args+=(--repo "$SERVICE_PROOF_REPO")
+          append_lines --workflow "$SERVICE_PROOF_WORKFLOW"
+        elif [ "$SERVICE_PROOF_COMMAND" = "plan" ]; then
+          append_if_set --job-id "$SERVICE_PROOF_JOB_ID"
+          append_lines --runs-on "$SERVICE_PROOF_RUNS_ON"
+          append_if_set --job-container "$SERVICE_PROOF_JOB_CONTAINER"
+          append_lines --service "$SERVICE_PROOF_SERVICE"
+          append_lines --env "$SERVICE_PROOF_ENV"
+          append_lines --port "$SERVICE_PROOF_PORT"
+          append_lines --volume "$SERVICE_PROOF_VOLUME"
+          append_lines --options "$SERVICE_PROOF_OPTIONS"
+        elif [ "$SERVICE_PROOF_COMMAND" = "probe" ]; then
+          append_if_set --service "$SERVICE_PROOF_PROBE_SERVICE"
+          append_if_set --host "$SERVICE_PROOF_PROBE_HOST"
+          append_if_set --port "$SERVICE_PROOF_PROBE_PORT"
+          append_if_set --timeout-ms "$SERVICE_PROOF_TIMEOUT_MS"
+          append_if_set --interval-ms "$SERVICE_PROOF_INTERVAL_MS"
+        fi
+
+        args+=(--format "$SERVICE_PROOF_FORMAT")
+        append_if_set --output "$SERVICE_PROOF_OUTPUT"
+        if [ "$SERVICE_PROOF_STRICT" = "true" ]; then
+          args+=(--strict)
+        fi
+
+        gha-service-proof "${args[@]}"
+      env:
+        SERVICE_PROOF_COMMAND: ${{ inputs.command }}
+        SERVICE_PROOF_REPO: ${{ inputs.repo }}
+        SERVICE_PROOF_WORKFLOW: ${{ inputs.workflow }}
+        SERVICE_PROOF_RUNNER_OS: ${{ inputs.runner-os }}
+        SERVICE_PROOF_JOB_ID: ${{ inputs.job-id }}
+        SERVICE_PROOF_RUNS_ON: ${{ inputs.runs-on }}
+        SERVICE_PROOF_JOB_CONTAINER: ${{ inputs.job-container }}
+        SERVICE_PROOF_SERVICE: ${{ inputs.service }}
+        SERVICE_PROOF_ENV: ${{ inputs.env }}
+        SERVICE_PROOF_PORT: ${{ inputs.port }}
+        SERVICE_PROOF_VOLUME: ${{ inputs.volume }}
+        SERVICE_PROOF_OPTIONS: ${{ inputs.options }}
+        SERVICE_PROOF_PROBE_SERVICE: ${{ inputs.probe-service }}
+        SERVICE_PROOF_PROBE_HOST: ${{ inputs.probe-host }}
+        SERVICE_PROOF_PROBE_PORT: ${{ inputs.probe-port }}
+        SERVICE_PROOF_TIMEOUT_MS: ${{ inputs.timeout-ms }}
+        SERVICE_PROOF_INTERVAL_MS: ${{ inputs.interval-ms }}
+        SERVICE_PROOF_FORMAT: ${{ inputs.format }}
+        SERVICE_PROOF_OUTPUT: ${{ inputs.output }}
+        SERVICE_PROOF_STRICT: ${{ inputs.strict }}
